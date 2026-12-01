@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1b1f24;--muted:#69727d;--line:#e2e5ea;--accent:#2f6fed;--accent-t:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#15181c;--card:#1e2227;--text:#eceff3;--muted:#98a1ac;--line:#2f353c;--accent:#6b9bff;--accent-t:#0d1117;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 48px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.folder{display:flex;align-items:center;gap:12px;text-align:left;width:100%;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;font:inherit;color:inherit;cursor:pointer}
+.folder:hover{border-color:var(--accent)}
+.fi{font-size:28px;line-height:1}.fn{font-weight:600}.fc{color:var(--muted);font-size:13px}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);padding:6px 12px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.top h2{margin:0;font-size:20px}
+.list{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.name{flex:1;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.btn{text-decoration:none;border-radius:8px;padding:6px 12px;background:var(--accent);color:var(--accent-t);font-size:14px}
+a.btn.s{background:var(--card);color:var(--text);border:1px solid var(--line)}
+.empty{color:var(--muted);text-align:center;padding:28px 12px}
+.adm{margin-top:40px;text-align:center}
+.adm button{font-size:12px;color:var(--muted);border:0;background:none;text-decoration:underline}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:16px}
+.box input{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.msg{font-size:13px;color:var(--muted);margin-top:8px;min-height:18px}
+.msg.err{color:#d0342c}
+button.d{color:#d0342c}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div id="home"><div class="grid" id="grid"></div></div>
+  <div id="view" hidden>
+    <div class="top"><button id="back">&larr; Back</button><h2 id="vt"></h2></div>
+    <div class="box" id="up" hidden>
+      <input type="file" id="pick" multiple>
+      <div class="msg" id="umsg"></div>
+    </div>
+    <div class="list" id="list"></div>
+  </div>
+  <div class="adm">
+    <button id="adm">Admin</button>
+    <div class="box" id="tok" hidden style="max-width:420px;margin:12px auto 0;text-align:left">
+      <div id="tin-wrap"><input type="password" id="tin" placeholder="Paste your GitHub token" style="width:100%"><div style="margin-top:8px"><button id="tsave">Sign in</button></div></div>
+      <div id="tout" hidden>You are signed in as admin on this device. <button id="tclear">Sign out</button></div>
+      <div class="msg" id="tmsg"></div>
+    </div>
+  </div>
+</main>
+<script>
+(function(){
+  // ---- Settings (leave blank to auto-detect from your github.io address) ----
+  var OWNER='';   // your GitHub username
+  var REPO='';    // your repository name
+  var BRANCH='';  // leave blank to use the default branch
+  // ---------------------------------------------------------------------------
+  var FOLDERS=[
+    ['organizational-behaviour','Organizational Behaviour'],
+    ['marketing-management','Marketing Management'],
+    ['managerial-economics','Managerial Economics'],
+    ['accounting-for-managers','Accounting for Managers'],
+    ['managerial-communication','Managerial Communication'],
+    ['business-environment','Business Environment'],
+    ['quantitative-techniques','Quantitative Techniques']
+  ];
+  var $=function(i){return document.getElementById(i)};
+  var host=location.hostname,parts=location.pathname.split('/').filter(Boolean);
+  if(!OWNER&&/\.github\.io$/.test(host))OWNER=host.split('.')[0];
+  if(!REPO&&/\.github\.io$/.test(host))REPO=parts[0]||(OWNER+'.github.io');
+  var tree=null,failed=false,token='',busy=false;
+  try{token=localStorage.getItem('lib_token')||''}catch(e){}
+
+  function nameOf(s){for(var i=0;i<FOLDERS.length;i++)if(FOLDERS[i][0]===s)return FOLDERS[i][1];return null}
+  function filesIn(slug){
+    var pre='files/'+slug+'/';
+    return (tree||[]).filter(function(t){return t.type==='blob'&&t.path.indexOf(pre)===0&&t.path.slice(pre.length).indexOf('/')<0&&!/\.gitkeep$/.test(t.path)})
+      .map(function(t){return {name:t.path.slice(pre.length),path:t.path,sha:t.sha}}).sort(function(a,b){return a.name.localeCompare(b.name)});
+  }
+  function enc(p){return p.split('/').map(encodeURIComponent).join('/')}
+
+  function renderHome(){
+    var g=$('grid');g.textContent='';
+    FOLDERS.forEach(function(f){
+      var b=document.createElement('button');b.className='folder';
+      var ic=document.createElement('span');ic.className='fi';ic.textContent='\uD83D\uDCC1';
+      var w=document.createElement('span');
+      var a=document.createElement('div');a.className='fn';a.textContent=f[1];
+      var c=document.createElement('div');c.className='fc';
+      if(tree){var n=filesIn(f[0]).length;c.textContent=n+(n===1?' file':' files')}
+      w.appendChild(a);w.appendChild(c);b.appendChild(ic);b.appendChild(w);
+      b.onclick=function(){location.hash=f[0]};
+      g.appendChild(b);
+    });
+  }
+  function renderList(slug){
+    var l=$('list');l.textContent='';
+    var items=filesIn(slug);
+    if(!items.length){var e=document.createElement('div');e.className='empty';e.textContent=failed?'Could not load the file list. Please try again later.':(tree?'No files in this folder yet.':'Loading\u2026');l.appendChild(e);return}
+    items.forEach(function(f){
+      var r=document.createElement('div');r.className='row';
+      var n=document.createElement('div');n.className='name';n.textContent=f.name;n.title=f.name;
+      var o=document.createElement('a');o.className='btn';o.href=enc(f.path);o.target='_blank';o.rel='noopener';o.textContent='Open';
+      var s=document.createElement('a');s.className='btn s';s.href=enc(f.path);s.setAttribute('download',f.name);s.textContent='Save';
+      r.appendChild(n);r.appendChild(o);r.appendChild(s);
+      if(token){var d=document.createElement('button');d.className='d';d.textContent='Delete';var armed=false;
+        d.onclick=function(){if(!armed){armed=true;d.textContent='Confirm delete';setTimeout(function(){armed=false;d.textContent='Delete'},4000);return}removeFile(f)};
+        r.appendChild(d)}
+      l.appendChild(r);
+    });
+  }
+  function route(){
+    var h=location.hash.replace('#',''),nm=nameOf(h);
+    if(nm){$('home').hidden=true;$('view').hidden=false;$('vt').textContent=nm;$('up').hidden=!token;renderList(h)}
+    else{$('view').hidden=true;$('home').hidden=false;renderHome()}
+  }
+  function cur(){var h=location.hash.replace('#','');return nameOf(h)?h:null}
+  function api(path){return 'https://api.github.com/repos/'+OWNER+'/'+REPO+'/contents/'+enc(path)}
+  function hdr(){return {'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json'}}
+  function umsg(t,err){$('umsg').textContent=t||'';$('umsg').className='msg'+(err?' err':'')}
+  function b64(file){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){var x=String(r.result);res(x.slice(x.indexOf(',')+1))};r.onerror=function(){rej(new Error('Could not read file'))};r.readAsDataURL(file)})}
+  async function errText(r){try{var j=await r.json();return (j&&j.message)||('Error '+r.status)}catch(e){return 'Error '+r.status}}
+  async function upload(list){
+    var slug=cur();if(!slug||!token||busy)return;busy=true;
+    var arr=Array.prototype.slice.call(list),ok=0;
+    for(var i=0;i<arr.length;i++){
+      var file=arr[i],path='files/'+slug+'/'+file.name.replace(/\s+/g,'-');
+      umsg('Uploading '+file.name+' ('+(i+1)+'/'+arr.length+')\u2026');
+      try{
+        var body={message:'Add '+file.name,content:await b64(file)};
+        var ex=(tree||[]).filter(function(t){return t.path===path})[0];
+        if(ex)body.sha=ex.sha;
+        var r=await fetch(api(path),{method:'PUT',headers:hdr(),body:JSON.stringify(body)});
+        if(!r.ok){umsg(file.name+': '+await errText(r),true);busy=false;route();return}
+        var j=await r.json();
+        tree=(tree||[]).filter(function(t){return t.path!==path});
+        tree.push({type:'blob',path:path,sha:j.content.sha});
+        ok++;
+      }catch(e){umsg(file.name+': '+((e&&e.message)||'failed'),true);busy=false;route();return}
+    }
+    busy=false;route();
+    umsg(ok+(ok===1?' file':' files')+' uploaded. It can take 1\u20132 minutes before the Open link works.');
+  }
+  async function removeFile(f){
+    if(!token||busy)return;busy=true;umsg('Deleting\u2026');
+    try{
+      var r=await fetch(api(f.path),{method:'DELETE',headers:hdr(),body:JSON.stringify({message:'Delete '+f.name,sha:f.sha})});
+      if(!r.ok){umsg(await errText(r),true);busy=false;return}
+      tree=tree.filter(function(t){return t.path!==f.path});
+      busy=false;route();umsg('Deleted. The link may stay live for a minute or two.');
+    }catch(e){busy=false;umsg('Could not delete.',true)}
+  }
+  $('pick').onchange=function(){if(this.files.length)upload(this.files);this.value=''};
+  function adminUI(){$('tin-wrap').hidden=!!token;$('tout').hidden=!token}
+  $('adm').onclick=function(){$('tok').hidden=!$('tok').hidden;adminUI()};
+  $('tsave').onclick=async function(){
+    var v=$('tin').value.trim();if(!v)return;
+    $('tmsg').textContent='Checking\u2026';
+    try{
+      var r=await fetch('https://api.github.com/repos/'+OWNER+'/'+REPO,{headers:{'Authorization':'Bearer '+v,'Accept':'application/vnd.github+json'}});
+      var j=r.ok?await r.json():null;
+      if(!j||!j.permissions||!j.permissions.push){$('tmsg').textContent='That token cannot write to this repository.';return}
+      token=v;try{localStorage.setItem('lib_token',v)}catch(e){}
+      $('tin').value='';$('tmsg').textContent='';adminUI();route();
+    }catch(e){$('tmsg').textContent='Could not check the token.'}
+  };
+  $('tclear').onclick=function(){token='';try{localStorage.removeItem('lib_token')}catch(e){}adminUI();route()};
+  window.addEventListener('hashchange',route);
+  $('back').onclick=function(){location.hash='';if(!location.hash)route()};
+  route();
+
+  if(!OWNER||!REPO){failed=true;route();return}
+  fetch('https://api.github.com/repos/'+OWNER+'/'+REPO+'/git/trees/'+(BRANCH||'HEAD')+'?recursive=1')
+    .then(function(r){if(!r.ok)throw 0;return r.json()})
+    .then(function(j){tree=j.tree||[];route()})
+    .catch(function(){failed=true;tree=[];route()});
+})();
+</script>
+</body>
+</html>
